@@ -56,7 +56,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 Err(e) => {
                     capture_token.cancel();
-                    bail!("{e}");
+                    bail!("{e} teste");
                 }
             }
         }
