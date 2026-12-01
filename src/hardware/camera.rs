@@ -56,31 +56,6 @@ impl Capture {
         Ok((device_name, device_index.to_owned()))
     }
 
-    pub fn process_frame(
-        &self,
-        camera_instance: &mut Camera,
-        last_frame_sender: &Sender<LastFrameType>,
-        cam_resolution: Option<Resolution>,
-    ) -> Result<RenderImage, GetFrameError> {
-        let frame = camera_instance
-            .frame()
-            .map_err(|e| GetFrameError::FailedToGetFrame(e.to_string()))?;
-
-        let mut image = frame.decode_image::<RgbAFormat>()?;
-        image::imageops::flip_horizontal_in_place(&mut image);
-
-        last_frame_sender.send(Some((image.clone(), cam_resolution)))?;
-
-        for chunk in image.chunks_exact_mut(4) {
-            chunk.swap(0, 2); // convert from rgba to bgra
-        }
-
-        let to_frame = Frame::new(image);
-        let render = RenderImage::new(vec![to_frame]);
-
-        Ok(render)
-    }
-
     pub fn camera_handle(
         device_index: CameraIndex,
     ) -> Result<(Camera, Option<Resolution>), anyhow::Error> {
@@ -130,5 +105,30 @@ impl Capture {
         };
 
         Ok((camera, cam_resolution))
+    }
+
+    pub fn process_frame(
+        &self,
+        camera_instance: &mut Camera,
+        last_frame_sender: &Sender<LastFrameType>,
+        cam_resolution: Option<Resolution>,
+    ) -> Result<RenderImage, GetFrameError> {
+        let frame = camera_instance
+            .frame()
+            .map_err(|e| GetFrameError::FailedToGetFrame(e.to_string()))?;
+
+        let mut image = frame.decode_image::<RgbAFormat>()?;
+        image::imageops::flip_horizontal_in_place(&mut image);
+
+        last_frame_sender.send(Some((image.clone(), cam_resolution)))?;
+
+        for chunk in image.chunks_exact_mut(4) {
+            chunk.swap(0, 2); // convert from rgba to bgra
+        }
+
+        let to_frame = Frame::new(image);
+        let render = RenderImage::new(vec![to_frame]);
+
+        Ok(render)
     }
 }

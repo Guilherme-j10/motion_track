@@ -9,7 +9,10 @@ use tracing_subscriber::FmtSubscriber;
 use gpui_kit::*;
 
 use crate::{
-    hardware::camera::Capture, inference::image::InferLayer, ui::MainWindow, utils::LastFrameType,
+    hardware::camera::Capture,
+    inference::{InferOutput, image::InferLayer},
+    ui::MainWindow,
+    utils::LastFrameType,
 };
 
 mod hardware;
@@ -21,13 +24,14 @@ fn main() -> anyhow::Result<()> {
     let subscriber = FmtSubscriber::builder()
         .with_max_level(Level::TRACE)
         .finish();
-    tracing::subscriber::set_global_default(subscriber)?;
+    let _ = tracing::subscriber::set_default(subscriber);
 
     let application_token = CancellationToken::new();
 
     let capture_instance = Capture::new()?;
     let (device_name, device_index) = capture_instance.set_camera(0)?;
 
+    let (sender_points, receiver_points) = watch::channel::<Option<Vec<InferOutput>>>(None);
     let (sender_image, receiver_image) = watch::channel::<Option<Arc<RenderImage>>>(None);
     let (last_frame_sender, last_frame_receiver) = watch::channel::<LastFrameType>(None);
 
@@ -56,7 +60,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 Err(e) => {
                     capture_token.cancel();
-                    bail!("{e} teste");
+                    bail!("{e}");
                 }
             }
         }
@@ -67,7 +71,7 @@ fn main() -> anyhow::Result<()> {
     std::thread::spawn(
         move || match InferLayer::new(infer_token, last_frame_receiver) {
             Ok(mut infer) => {
-                let _ = infer.run_engine();
+                let _ = infer.run_engine(sender_points);
             }
             Err(e) => error!("{e}"),
         },
@@ -109,6 +113,7 @@ fn main() -> anyhow::Result<()> {
                     appears_transparent: false,
                     ..Default::default()
                 }),
+                is_resizable: false,
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: default_position,
                     size: window_size,
@@ -117,7 +122,9 @@ fn main() -> anyhow::Result<()> {
                 ..Default::default()
             },
             cx,
-            |_, cx| cx.new(|ctx| MainWindow::new(device_name, receiver_image, ctx)),
+            |_, cx| {
+                cx.new(|ctx| MainWindow::new(device_name, receiver_image, receiver_points, ctx))
+            },
         )
         .expect("Failed to open window");
     });

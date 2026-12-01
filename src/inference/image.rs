@@ -4,10 +4,14 @@ use image::{
     imageops::{self, FilterType},
 };
 use ort::{ep, inputs, session::Session, value::TensorRef};
-use tokio::sync::watch::Receiver;
+use tokio::sync::watch::{Receiver, Sender};
 use tokio_util::sync::CancellationToken;
+use tracing::error;
 
-use crate::{inference::{BoundingBox, InferOutput, KeyPoint}, utils::{LastFrameType, MODEL_RESOLUTION}};
+use crate::{
+    inference::{BoundingBox, InferOutput, KeyPoint},
+    utils::{LastFrameType, MODEL_RESOLUTION},
+};
 
 pub struct InferLayer {
     cancel_token: CancellationToken,
@@ -65,7 +69,10 @@ impl InferLayer {
         None
     }
 
-    pub fn run_engine(&mut self) -> anyhow::Result<()> {
+    pub fn run_engine(
+        &mut self,
+        sender_points: Sender<Option<Vec<InferOutput>>>,
+    ) -> anyhow::Result<()> {
         loop {
             if self.cancel_token.is_cancelled() {
                 break;
@@ -106,7 +113,7 @@ impl InferLayer {
                             if score < 0.5 {
                                 continue;
                             }
-                            
+
                             let mut infer_output = InferOutput::default();
 
                             infer_output.bounding_box = BoundingBox {
@@ -134,7 +141,9 @@ impl InferLayer {
                             output_payload.push(infer_output);
                         }
 
-                        println!("{:?}", output_payload);
+                        if let Err(e) = sender_points.send(Some(output_payload)) {
+                            error!("{e}");
+                        };
                     }
                 }
                 Err(e) => {
